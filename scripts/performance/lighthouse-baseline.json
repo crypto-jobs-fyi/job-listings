@@ -1,0 +1,15 @@
+{
+  "description": "2026-11-30, macOS arm64, Playwright Chromium, Lighthouse 13.6.0, live endpoints, revision 4f03a74",
+  "results": [
+    { "page": "/index.html", "device": "mobile", "score": 92, "lcpMs": 3201 },
+    { "page": "/index.html", "device": "desktop", "score": 99, "lcpMs": 907 },
+    { "page": "/crypto-jobs.html", "device": "mobile", "score": 69, "lcpMs": 4092 },
+    { "page": "/crypto-jobs.html", "device": "desktop", "score": 99, "lcpMs": 892 },
+    { "page": "/ai-jobs.html", "device": "mobile", "score": 76, "lcpMs": 4507 },
+    { "page": "/ai-jobs.html", "device": "desktop", "score": 98, "lcpMs": 1074 },
+    { "page": "/fin-jobs.html", "device": "mobile", "score": 87, "lcpMs": 3722 },
+    { "page": "/fin-jobs.html", "device": "desktop", "score": 99, "lcpMs": 957 },
+    { "page": "/tech-jobs.html", "device": "mobile", "score": 88, "lcpMs": 3669 },
+    { "page": "/tech-jobs.html", "device": "desktop", "score": 99, "lcpMs": 886 }
+  ]
+}

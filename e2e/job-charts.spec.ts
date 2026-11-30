@@ -82,4 +82,32 @@ test.describe('Job history charts', () => {
     await dialog.getByRole('button', { name: 'Close' }).click();
     await expect(dialog).toBeHidden();
   });
+
+  test('allows closing the chart while its code is loading', async ({ page }) => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/src/components/JobHistoryChart.svelte*', async (route) => {
+      await pending;
+      await route.continue();
+    });
+    try {
+      await page.getByRole('button', { name: 'Total Jobs' }).click();
+      await expect(page.getByRole('dialog', { name: 'Loading chart' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog', { name: 'Loading chart' })).toBeHidden();
+    } finally {
+      release();
+    }
+  });
+
+  test('shows an error and close action when chart code fails to load', async ({ page }) => {
+    await page.route('**/src/components/JobHistoryChart.svelte*', (route) => route.abort());
+    await page.getByRole('button', { name: 'Total Jobs' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Chart error' });
+    await expect(dialog.getByRole('alert')).toContainText('Unable to load chart');
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(dialog).toBeHidden();
+  });
 });
