@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import type { Job } from '../types/job';
   import type { FavoriteJob } from '../types/favorites';
   import type { Company } from '../types/company';
@@ -10,7 +10,6 @@
   import { fade } from 'svelte/transition';
   import SearchBar from './SearchBar.svelte';
   import QuickFilters from './QuickFilters.svelte';
-  import JobHistoryChart from './JobHistoryChart.svelte';
 
   /**
    * Generic JobBoard Component - Can be used for any job listing type (Crypto/AI, Jobs/NewJobs)
@@ -54,6 +53,11 @@
   let appliedLocationSearch = '';
   let appliedTitleSearch = '';
   let collapsedCompanies = new Set<string>();
+  const JOB_RENDER_BATCH_SIZE = 50;
+  let renderedJobLimit = JOB_RENDER_BATCH_SIZE;
+  let renderGeneration = 0;
+  let mounted = false;
+  let renderError: string | null = null;
 
   // Preferences state
   let savedLocations: string[] = [];
@@ -64,6 +68,7 @@
   $: hasPreferences = savedLocations.length > 0 || savedTitles.length > 0;
 
   onMount(() => {
+    mounted = true;
     const unsubscribe = preferences.subscribe((prefs) => {
       savedLocations = prefs.locations;
       savedTitles = prefs.titles;
@@ -73,7 +78,11 @@
       preferences.loadFromBackend();
     }
 
-    return unsubscribe;
+    return () => {
+      mounted = false;
+      renderGeneration++;
+      unsubscribe();
+    };
   });
 
   /** Copy current input values into the applied search values to trigger filtering */
@@ -137,7 +146,47 @@
   $: groupedJobs = groupJobsByCompany(filteredJobs);
 
   // Group ALL deduplicated jobs by company for the companies view (total job counts)
-  $: allGroupedJobs = groupJobsByCompany(dedupedAllJobs);
+  $: allGroupedJobs = isCompaniesPage ? groupJobsByCompany(dedupedAllJobs) : {};
+
+  $: if (mounted && !isCompaniesPage) startRendering(filteredJobs);
+  $: visibleGroups = (() => {
+    let remaining = renderedJobLimit;
+    const groups: { companyName: string; jobs: Job[]; total: number }[] = [];
+    for (const [companyName, companyJobs] of Object.entries(groupedJobs)) {
+      if (remaining <= 0) break;
+      const visibleJobs =
+        companyJobs.length <= remaining ? companyJobs : companyJobs.slice(0, remaining);
+      groups.push({ companyName, jobs: visibleJobs, total: companyJobs.length });
+      remaining -= visibleJobs.length;
+    }
+    return groups;
+  })();
+
+  function startRendering(currentJobs: Job[]) {
+    const generation = ++renderGeneration;
+    renderedJobLimit = Math.min(JOB_RENDER_BATCH_SIZE, currentJobs.length);
+    renderError = null;
+    if (renderedJobLimit >= currentJobs.length) return;
+
+    void renderRemainingJobs(currentJobs.length, generation).catch((error: unknown) => {
+      if (generation !== renderGeneration || !mounted) return;
+      console.error('Unable to render remaining jobs:', error);
+      renderError = 'Unable to display all jobs.';
+    });
+  }
+
+  async function renderRemainingJobs(total: number, generation: number) {
+    while (renderedJobLimit < total) {
+      if (typeof globalThis.scheduler?.yield === 'function') {
+        await globalThis.scheduler.yield();
+      }
+      // Avoid chaining prioritized continuations ahead of rendering and other queued work.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      if (generation !== renderGeneration || !mounted) return;
+      renderedJobLimit = Math.min(renderedJobLimit + JOB_RENDER_BATCH_SIZE, total);
+      await tick();
+    }
+  }
 
   // Filter companies based on applied search (respects MIN_SEARCH_LENGTH)
   $: filteredCompanies = (() => {
@@ -213,6 +262,12 @@
     window.open(linkedInUrl, '_blank', 'width=600,height=400');
   }
 </script>
+
+<svelte:window
+  on:keydown={(event) => {
+    if (event.key === 'Escape' && chartModal) chartModal = null;
+  }}
+/>
 
 <main>
   {#if showBanner}
@@ -389,7 +444,7 @@
       {:else if filteredJobs.length === 0}
         <tr transition:fade><td colspan="2" class="empty-state">No results found.</td></tr>
       {:else}
-        {#each Object.entries(groupedJobs) as [companyName, companyJobs] (companyName)}
+        {#each visibleGroups as { companyName, jobs: companyJobs, total } (companyName)}
           <tr class="company-header" on:click={() => toggleCompany(companyName)}>
             <td colspan="2" class="company-cell">
               <div class="company-row">
@@ -415,7 +470,7 @@
                   {/if}
                   {companyName}
                 {/if}
-                <span class="job-count">({companyJobs.length})</span>
+                <span class="job-count">({total})</span>
               </div>
             </td>
           </tr>
@@ -448,6 +503,20 @@
                 <td><span class="location-tag">{job.location}</span></td>
               </tr>
             {/each}
+            {#if renderedJobLimit < filteredJobs.length}
+              <tr>
+                <td colspan="2" class="empty-state">
+                  {#if renderError}
+                    {renderError}
+                    <button on:click={() => (renderedJobLimit = filteredJobs.length)}
+                      >Show all jobs</button
+                    >
+                  {:else}
+                    Preparing {renderedJobLimit} of {filteredJobs.length} jobs...
+                  {/if}
+                </td>
+              </tr>
+            {/if}
           {/if}
         {/each}
       {/if}
@@ -455,15 +524,69 @@
   </table>
 
   {#if chartModal}
-    <JobHistoryChart
-      title={chartModal.title}
-      rawData={chartModal.data}
-      onClose={() => (chartModal = null)}
-    />
+    {#await import('./JobHistoryChart.svelte')}
+      <div class="chart-loading" on:click={() => (chartModal = null)} role="presentation">
+        <div
+          class="chart-loading-content"
+          on:click|stopPropagation
+          on:keydown={(event) => event.key === 'Escape' && (chartModal = null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Loading chart"
+          tabindex="0"
+        >
+          <p role="status">Loading chart...</p>
+          <button on:click={() => (chartModal = null)}>Close</button>
+        </div>
+      </div>
+    {:then chartModule}
+      <svelte:component
+        this={chartModule.default}
+        title={chartModal.title}
+        rawData={chartModal.data}
+        onClose={() => (chartModal = null)}
+      />
+    {:catch error}
+      <div class="chart-loading" on:click={() => (chartModal = null)} role="presentation">
+        <div
+          class="chart-loading-content"
+          on:click|stopPropagation
+          on:keydown={(event) => event.key === 'Escape' && (chartModal = null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Chart error"
+          tabindex="0"
+        >
+          <p role="alert">
+            Unable to load chart: {error instanceof Error ? error.message : String(error)}
+          </p>
+          <button on:click={() => (chartModal = null)}>Close</button>
+        </div>
+      </div>
+    {/await}
   {/if}
 </main>
 
 <style>
+  .chart-loading {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.55);
+  }
+
+  .chart-loading-content {
+    padding: 1.75rem;
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    background: var(--card-bg);
+    color: var(--text-color);
+  }
+
   :global(body) {
     margin: 0;
     padding: 0;

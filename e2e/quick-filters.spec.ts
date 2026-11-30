@@ -36,7 +36,8 @@ test.describe('Quick Filters', () => {
     const qaBtn = page.locator('.quick-filters button', { hasText: 'QA' });
     
     // Count jobs before clicking
-    const initialJobRows = await page.locator('.job-row').count();
+    const initialJobTitles = await page.locator('.job-row .job-title-link').allTextContents();
+    expect(initialJobTitles.length).toBeGreaterThan(0);
     
     // Click QA filter — should only populate the input, NOT filter
     await qaBtn.click();
@@ -46,15 +47,16 @@ test.describe('Quick Filters', () => {
     await expect(titleInput).toHaveValue('QA, Test, Quality');
     
     // Job list should remain unchanged (no filtering yet)
-    const jobRowsAfterClick = await page.locator('.job-row').count();
-    expect(jobRowsAfterClick).toBe(initialJobRows);
+    const jobTitlesAfterClick = await page.locator('.job-row .job-title-link').allTextContents();
+    expect(jobTitlesAfterClick.slice(0, initialJobTitles.length)).toEqual(initialJobTitles);
   });
 
   test('should populate title input when DevOps button is clicked without filtering', async ({ page }) => {
     const devopsBtn = page.locator('.quick-filters button', { hasText: 'DevOps' });
     
     // Count jobs before clicking
-    const initialJobRows = await page.locator('.job-row').count();
+    const initialJobTitles = await page.locator('.job-row .job-title-link').allTextContents();
+    expect(initialJobTitles.length).toBeGreaterThan(0);
     
     // Click DevOps filter — should only populate the input, NOT filter
     await devopsBtn.click();
@@ -64,8 +66,8 @@ test.describe('Quick Filters', () => {
     await expect(titleInput).toHaveValue('DevOps, SRE, Infrastructure, Cloud');
     
     // Job list should remain unchanged (no filtering yet)
-    const jobRowsAfterClick = await page.locator('.job-row').count();
-    expect(jobRowsAfterClick).toBe(initialJobRows);
+    const jobTitlesAfterClick = await page.locator('.job-row .job-title-link').allTextContents();
+    expect(jobTitlesAfterClick.slice(0, initialJobTitles.length)).toEqual(initialJobTitles);
   });
 
   test('should filter only after clicking Search button with quick filter input', async ({ page }) => {
@@ -73,7 +75,8 @@ test.describe('Quick Filters', () => {
     const searchBtn = page.locator('.search-bar .search-btn');
     
     // Count initial jobs
-    const initialJobRows = await page.locator('.job-row').count();
+    const initialJobTitles = await page.locator('.job-row .job-title-link').allTextContents();
+    expect(initialJobTitles.length).toBeGreaterThan(0);
     
     // Click QA filter — populates input only
     await qaBtn.click();
@@ -81,15 +84,15 @@ test.describe('Quick Filters', () => {
     await expect(titleInput).toHaveValue('QA, Test, Quality');
     
     // Still no filtering
-    expect(await page.locator('.job-row').count()).toBe(initialJobRows);
+    const jobTitlesBeforeSearch = await page.locator('.job-row .job-title-link').allTextContents();
+    expect(jobTitlesBeforeSearch.slice(0, initialJobTitles.length)).toEqual(initialJobTitles);
     
     // Now click Search to apply
     await searchBtn.click();
     await page.waitForTimeout(200);
     
-    // Results should now be filtered (fewer or equal)
+    // Results should now match the applied filter.
     const filteredJobRows = await page.locator('.job-row').count();
-    expect(filteredJobRows).toBeLessThanOrEqual(initialJobRows);
     
     // If there are results, they should match the filter
     if (filteredJobRows > 0) {
@@ -101,6 +104,8 @@ test.describe('Quick Filters', () => {
         lowerTitle.includes('test') ||
         lowerTitle.includes('quality');
       expect(hasQATerm).toBe(true);
+    } else {
+      await expect(page.getByText('No results found.')).toBeVisible();
     }
   });
 
@@ -165,29 +170,25 @@ test.describe('Quick Filters', () => {
     const searchBtn = page.locator('.search-bar .search-btn');
     
     // Count jobs before filtering
-    const initialJobRows = await page.locator('.job-row').count();
+    const initialJobTitles = await page.locator('.job-row .job-title-link').allTextContents();
+    expect(initialJobTitles.length).toBeGreaterThan(0);
     
     // Type a company name — filtering should NOT happen yet
     await companyInput.fill('SomeVerySpecificCompanyXYZ');
     
-    // Jobs should still show the same count (no filtering without clicking Search)
-    const jobRowsBeforeSearch = await page.locator('.job-row').count();
-    expect(jobRowsBeforeSearch).toBe(initialJobRows);
+    // Existing jobs remain while additional batches may continue to render.
+    const jobTitlesBeforeSearch = await page.locator('.job-row .job-title-link').allTextContents();
+    expect(jobTitlesBeforeSearch.slice(0, initialJobTitles.length)).toEqual(initialJobTitles);
     
     // Click Search button to apply
     await searchBtn.click();
     await page.waitForTimeout(200);
     
-    // After clicking Search, results should be filtered (fewer or zero)
-    const filteredJobRows = await page.locator('.job-row').count();
-    expect(filteredJobRows).toBeLessThanOrEqual(initialJobRows);
+    await expect(page.getByText('No results found.')).toBeVisible();
   });
 
   test('should apply manual search on Enter key', async ({ page }) => {
     const titleInput = page.locator('.search-input[placeholder*="title"]');
-    
-    // Count jobs before filtering
-    const initialJobRows = await page.locator('.job-row').count();
     
     // Type a narrow search term and press Enter
     await titleInput.fill('QA, Test, Quality');
@@ -196,9 +197,13 @@ test.describe('Quick Filters', () => {
     // Wait for DOM to update
     await page.waitForTimeout(200);
     
-    // After pressing Enter, filtering should be applied (fewer or equal results)
-    const filteredJobRows = await page.locator('.job-row').count();
-    expect(filteredJobRows).toBeLessThanOrEqual(initialJobRows);
+    // After pressing Enter, every rendered job should match the applied filter.
+    const filteredJobTitles = await page.locator('.job-row .job-title-link').allTextContents();
+    if (filteredJobTitles.length === 0) {
+      await expect(page.getByText('No results found.')).toBeVisible();
+    } else {
+      expect(filteredJobTitles.every((title) => /qa|test|quality/i.test(title))).toBe(true);
+    }
   });
 
   test('should combine quick filter input with Search button', async ({ page }) => {
@@ -215,16 +220,11 @@ test.describe('Quick Filters', () => {
     await expect(titleInput).toHaveValue('QA, Test, Quality');
     await expect(companyInput).toHaveValue('SomeVerySpecificCompanyXYZ');
     
-    // Count before search
-    const initialJobRows = await page.locator('.job-row').count();
-    
     // Click Search to apply both filters
     await searchBtn.click();
     await page.waitForTimeout(200);
     
-    // Results should be filtered
-    const combinedJobRows = await page.locator('.job-row').count();
-    expect(combinedJobRows).toBeLessThanOrEqual(initialJobRows);
+    await expect(page.getByText('No results found.')).toBeVisible();
   });
 
   test('should maintain filter state when switching between quick filters', async ({ page }) => {

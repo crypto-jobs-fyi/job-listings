@@ -147,6 +147,26 @@ The tests start the Vite development server from `playwright.config.ts` and run 
 CI=1 npx playwright test --workers=2
 ```
 
+### Performance Measurement
+
+Build the site and install Playwright's Chromium before running the performance checks:
+
+```bash
+npm run build
+npx playwright install chromium
+npm run performance:budgets
+npm run performance:lighthouse
+npm run performance:review
+```
+
+The bundle check measures gzip sizes for each public page's static imports and build assets requested during initial loading, including dynamically imported assets. External requests are mocked or blocked for this check; the 170 KiB JavaScript and 35 KiB CSS limits apply to built assets, not third-party resources. Lighthouse audits the production build against live data endpoints on the home page and each category's jobs page, using mobile and desktop emulation. The target is 90 or higher; below-target scores are reported as warnings rather than failing CI while the target remains unmet. Run `npm run performance:lighthouse -- --enforce` to make below-target scores fail locally. Failed data requests always fail the measurement. Upstream availability, data size, and runner conditions can affect the results.
+
+The performance workflow runs on pushes, pull requests, manual dispatch, and monthly on the first day of the month. It publishes the detailed JSON and HTML Lighthouse reports, bundle measurements, and a review as a run-specific GitHub Actions artifact retained for 90 days. The review compares scores with the checked-in baseline and flags budget failures, scores below 90, and drops of at least five points. Lighthouse is lab data, not a production percentile.
+
+Large job lists render automatically in batches while searches continue to cover the full dataset. Company counts reflect all filtered jobs, and a progress message is shown until rendering finishes. If scheduling fails, a button lets the user display the remaining results.
+
+Production Web Vitals and API metrics are deferred, so the 28-day field targets cannot yet be verified. No production telemetry or metrics retention is configured by these checks.
+
 **After adding pages/entry points:**
 
 ```bash

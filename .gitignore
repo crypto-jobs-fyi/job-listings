@@ -6,4 +6,5 @@ dist
 MODERNIZATION_PLAN.md
 test-results
 playwright-report
+performance-reports
 .env
